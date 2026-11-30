@@ -11,7 +11,6 @@ import {
   ListIcon,
   ListOrderedIcon,
   MinusIcon,
-  TableIcon,
   TextQuoteIcon,
 } from "lucide-react";
 import { makeSuggestionRender } from "./suggestion-render";
@@ -22,7 +21,6 @@ type CommandItem = SuggestionItem & {
   run: (editor: Editor, range: Range) => void;
 };
 
-export const UTTERANCE_TABLE_EVENT = "silo:focus-utterance-table";
 /** エディタに画像を挿入するためのファイル選択を開く（detail.editor に対象エディタ） */
 export const PICK_IMAGE_EVENT = "silo:pick-image";
 
@@ -100,17 +98,6 @@ const ITEMS: CommandItem[] = [
     keywords: ["table", "hyo", "grid"],
     icon: <Grid3x3Icon className="size-4" />,
     run: (e, r) => e.chain().focus().deleteRange(r).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
-  },
-  {
-    id: "utterance",
-    title: "発話表",
-    description: "ページ下の発話表へ移動",
-    keywords: ["table", "utterance", "hatsuwa"],
-    icon: <TableIcon className="size-4" />,
-    run: (e, r) => {
-      e.chain().focus().deleteRange(r).run();
-      window.dispatchEvent(new CustomEvent(UTTERANCE_TABLE_EVENT));
-    },
   },
   {
     id: "mention",

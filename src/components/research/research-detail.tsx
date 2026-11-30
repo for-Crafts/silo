@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import type { Editor, JSONContent } from "@tiptap/react";
+import type { Editor } from "@tiptap/react";
 import {
   CalendarClockIcon,
   CheckIcon,
@@ -20,12 +20,13 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useMemberEmail, useWorkspace } from "@/components/app/workspace-context";
-import { resetSaveStatus } from "@/lib/save-status";
+import { beginSave, endSave, resetSaveStatus } from "@/lib/save-status";
 import { usePatchQueue } from "@/lib/patch-queue";
 import { uploadImage } from "@/lib/media";
 import { SAVE_ERROR, formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { RESEARCH_STATUSES, type FactWithInsight, type Folder, type ResearchFile, type Utterance } from "@/lib/types";
+import { composeBody } from "@/lib/research-body";
 import { RichEditor } from "@/components/editor/rich-editor";
 import { EditorToolbar } from "@/components/editor/editor-toolbar";
 import { PICK_IMAGE_EVENT } from "@/components/editor/slash-command";
@@ -37,8 +38,16 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { UtteranceTable } from "./utterance-table";
-import { TranscriptSheet } from "./research-transcript";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { TagEditor } from "@/components/app/tag-editor";
 
 export type { FactWithInsight };
@@ -48,12 +57,11 @@ type Props = {
   folders: Folder[];
   utterances: Utterance[];
   facts: FactWithInsight[];
-  hasTranscript: boolean;
 };
 
-type Patchable = Pick<ResearchFile, "title" | "subject" | "background" | "overview" | "tags" | "status" | "folder_id">;
+type Patchable = Pick<ResearchFile, "title" | "subject" | "body" | "tags" | "status" | "folder_id">;
 
-export function ResearchDetail({ research, folders, utterances, facts: initialFacts, hasTranscript }: Props) {
+export function ResearchDetail({ research, folders, utterances, facts: initialFacts }: Props) {
   const router = useRouter();
   const { userId, workspaceId, inboxInsightId } = useWorkspace();
   const emailOf = useMemberEmail();
@@ -102,8 +110,73 @@ export function ResearchDetail({ research, folders, utterances, facts: initialFa
     if (blocked.length) toast(`${blocked.length} 件は同じ発話のファクトが登録済みのため採用できませんでした`);
   }
   const [meta, setMeta] = useState({ updated_at: research.updated_at, updated_by: research.updated_by });
-  const [activeEditor, setActiveEditor] = useState<Editor | null>(null);
-  const backgroundEditor = useRef<Editor | null>(null);
+  const bodyEditor = useRef<Editor | null>(null);
+  // body が無い旧データは、背景・概要・発話表から組み立てて表示（初回の編集で body に保存）
+  const initialBody = useMemo(() => composeBody(research, utterances), [research, utterances]);
+
+  // 本文の選択範囲から作るファクト（ダイアログで本文・備考を入力 → 「追加する」）
+  const [factDraft, setFactDraft] = useState<{ quote: string; text: string; note: string } | null>(null);
+
+  function openFactDraft(editor: Editor) {
+    const { from, to } = editor.state.selection;
+    const quote = editor.state.doc.textBetween(from, to, "\n").trim();
+    if (!quote) {
+      toast("ファクトにするテキストを選択してください");
+      return;
+    }
+    setFactDraft({ quote, text: quote, note: "" });
+  }
+
+  /** 右カラムへ即座に出し、保存は裏で行う。ファクトは「あとで分類する」に入る */
+  function addFact() {
+    if (!factDraft || !factDraft.text.trim()) return;
+    if (!inboxInsightId) {
+      toast.error("inbox インサイトがありません。seed を実行してください");
+      return;
+    }
+    const now = new Date().toISOString();
+    const fact: FactWithInsight = {
+      id: crypto.randomUUID(),
+      workspace_id: workspaceId,
+      research_id: research.id,
+      utterance_id: null,
+      insight_id: inboxInsightId,
+      text: factDraft.text.trim(),
+      speaker: "",
+      note: factDraft.note.trim(),
+      quote: factDraft.quote,
+      status: "accepted",
+      source: "human",
+      created_by: userId,
+      created_at: now,
+      updated_at: now,
+      deleted_at: null,
+      insight: { id: inboxInsightId, title: "", is_inbox: true },
+    };
+    setFacts((fs) => [fact, ...fs]);
+    setFactDraft(null);
+    beginSave();
+    createClient()
+      .from("fact")
+      .insert({
+        id: fact.id,
+        workspace_id: fact.workspace_id,
+        research_id: fact.research_id,
+        insight_id: fact.insight_id,
+        text: fact.text,
+        speaker: fact.speaker,
+        note: fact.note,
+        quote: fact.quote,
+        created_by: fact.created_by,
+      })
+      .then(({ error }) => {
+        endSave(!error);
+        if (error) {
+          toast.error(SAVE_ERROR);
+          setFacts((fs) => fs.filter((f) => f.id !== fact.id));
+        }
+      });
+  }
 
   useEffect(() => {
     resetSaveStatus();
@@ -141,7 +214,7 @@ export function ResearchDetail({ research, folders, utterances, facts: initialFa
   }, []);
 
   const folder = folders.find((f) => f.id === folderId);
-  const toolbarEditor = activeEditor ?? backgroundEditor.current;
+  const [toolbarEditor, setToolbarEditor] = useState<Editor | null>(null);
 
   async function deleteResearch() {
     const { error } = await createClient()
@@ -192,7 +265,7 @@ export function ResearchDetail({ research, folders, utterances, facts: initialFa
             setTitle(v);
             queue({ title: v });
           }}
-          onEnter={() => backgroundEditor.current?.commands.focus("start")}
+          onEnter={() => bodyEditor.current?.commands.focus("start")}
         />
 
         {/* メタ情報（Centou 準拠：ラベル列 128px） */}
@@ -323,42 +396,92 @@ export function ResearchDetail({ research, folders, utterances, facts: initialFa
             />
 
             <div className="text-[15px] leading-[1.75]">
-              <h2 className="mb-1.5 mt-1 text-xl font-bold">背景</h2>
               <RichEditor
-                content={(research.background as JSONContent) ?? null}
-                placeholder="面談の背景・目的。「/」でメニュー、画像は貼り付け・ドロップ"
-                onChange={(v) => queue({ background: v })}
+                content={initialBody}
+                placeholder="自由に記入。「/」でメニュー、画像は貼り付け・ドロップ。テキストを選択すると「ファクトにする」"
+                onChange={(v) => queue({ body: v })}
                 upload={upload}
-                onFocusEditor={setActiveEditor}
+                className="min-h-[320px]"
                 onReady={(e) => {
-                  backgroundEditor.current = e;
-                  setActiveEditor((cur) => cur ?? e);
+                  bodyEditor.current = e;
+                  setToolbarEditor(e);
                 }}
+                bubbleExtra={(e) => (
+                  <button
+                    type="button"
+                    onClick={() => openFactDraft(e)}
+                    className="inline-flex items-center gap-1 rounded-sm px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50"
+                  >
+                    <CheckIcon className="size-3.5" />
+                    ファクトにする
+                  </button>
+                )}
               />
-
-              <h2 className="mb-1.5 mt-[26px] text-xl font-bold">インタビュー概要</h2>
-              <RichEditor
-                content={(research.overview as JSONContent) ?? null}
-                placeholder="インタビュワー・対象者・データの場所など。「/」でメニュー"
-                onChange={(v) => queue({ overview: v })}
-                upload={upload}
-                onFocusEditor={setActiveEditor}
-              />
-
-              <UtteranceTable
-                researchId={research.id}
-                initialUtterances={utterances}
-                facts={facts}
-                setFacts={setFacts}
-              />
-
-              <TranscriptSheet researchId={research.id} initialHasTranscript={hasTranscript} />
             </div>
           </div>
 
           <RelatedFacts facts={facts} proposals={proposals} onDecide={decideProposals} emailOf={emailOf} />
         </div>
       </main>
+
+      <Dialog open={!!factDraft} onOpenChange={(open) => !open && setFactDraft(null)}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>ファクトにする</DialogTitle>
+            <DialogDescription>追加すると右の「関連するファクト」と、インサイトの「あとで分類する」に入ります</DialogDescription>
+          </DialogHeader>
+          {factDraft && (
+            <form
+              className="flex flex-col gap-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                addFact();
+              }}
+            >
+              <div className="line-clamp-4 border-l-2 border-zinc-200 pl-3 text-xs leading-relaxed text-zinc-500">{factDraft.quote}</div>
+              <label className="flex flex-col gap-1.5 text-xs font-medium text-zinc-700">
+                ファクト
+                <Textarea
+                  autoFocus
+                  value={factDraft.text}
+                  onChange={(e) => setFactDraft({ ...factDraft, text: e.target.value })}
+                  onKeyDown={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                      e.preventDefault();
+                      addFact();
+                    }
+                  }}
+                  placeholder="顧客が主語の事実を 1 文で（例：〜と感じている）"
+                  className="min-h-20 text-sm"
+                />
+              </label>
+              <label className="flex flex-col gap-1.5 text-xs font-medium text-zinc-700">
+                備考
+                <Textarea
+                  value={factDraft.note}
+                  onChange={(e) => setFactDraft({ ...factDraft, note: e.target.value })}
+                  onKeyDown={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                      e.preventDefault();
+                      addFact();
+                    }
+                  }}
+                  placeholder="発言の背景・文脈など（任意）"
+                  className="min-h-16 text-sm"
+                />
+              </label>
+              <DialogFooter>
+                <Button type="button" variant="ghost" onClick={() => setFactDraft(null)}>
+                  キャンセル
+                </Button>
+                <Button type="submit" disabled={!factDraft.text.trim()}>
+                  追加する
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -479,7 +602,7 @@ function RelatedFacts({
       </Link>
       {facts.length === 0 && (
         <p className="py-3 text-xs leading-relaxed text-zinc-500">
-          まだファクトがありません。発話表の ✓ を押すと、ここに追加されます
+          まだファクトがありません。本文のテキストを選択して「ファクトにする」を押すと、ここに追加されます
         </p>
       )}
       {facts.map((f) => {
@@ -496,12 +619,14 @@ function RelatedFacts({
               </div>
             )}
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex h-5 items-center gap-1 rounded bg-zinc-100 px-1.5 text-[10.5px] text-zinc-700">
-                <span className="inline-flex size-3.5 items-center justify-center rounded-full bg-zinc-200 text-[7px] font-semibold">
-                  {(f.speaker || "?").slice(0, 2)}
+              {f.speaker && (
+                <span className="inline-flex h-5 items-center gap-1 rounded bg-zinc-100 px-1.5 text-[10.5px] text-zinc-700">
+                  <span className="inline-flex size-3.5 items-center justify-center rounded-full bg-zinc-200 text-[7px] font-semibold">
+                    {f.speaker.slice(0, 2)}
+                  </span>
+                  {f.speaker}
                 </span>
-                {f.speaker || "発話者未設定"}
-              </span>
+              )}
               <span
                 className={cn(
                   "inline-flex h-5 items-center rounded px-1.5 text-[10.5px]",

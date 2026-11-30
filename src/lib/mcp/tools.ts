@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { markdownToTiptap, tiptapToMarkdown } from "@/lib/markdown";
+import { composeBody } from "@/lib/research-body";
 import { contextFrom, requireWriter, type SiloContext } from "./context";
 
 /* ------------------------------------------------------------------
@@ -181,7 +182,7 @@ export function registerSiloTools(server: McpServer) {
     {
       title: "リサーチを読む",
       description:
-        "リサーチ 1 件の全体を取得する：背景・インタビュー概要（Markdown）、発話表（発話者／顧客のインサイト／補足、各行の utterance_id）、登録済みファクトと AI 提案中のファクト。include_transcript=true で暗号化保存された議事録全文も読む（ファクト抽出時に使う）。",
+        "リサーチ 1 件の全体を取得する：本文（自由記述の Markdown。旧データは背景・概要・発話表をまとめたもの）、登録済みファクトと AI 提案中のファクト。旧データの発話表（utterance_id 付き）や暗号化保存された議事録がある場合はそれも返す（include_transcript=true）。",
       inputSchema: z.object({
         research_id: z.guid(),
         include_transcript: z.boolean().optional().describe("議事録全文を含める（長い場合は offset で続きを読む）"),
@@ -194,7 +195,7 @@ export function registerSiloTools(server: McpServer) {
       const [{ data: r, error }, { data: utt }, { data: facts }, { data: folders }] = await Promise.all([
         c.supabase
           .from("research_file")
-          .select("id, title, subject, background, overview, tags, status, folder_id, updated_at")
+          .select("id, title, subject, body, background, overview, tags, status, folder_id, updated_at")
           .eq("id", research_id)
           .is("deleted_at", null)
           .maybeSingle(),
@@ -246,8 +247,7 @@ export function registerSiloTools(server: McpServer) {
         tags: r.tags,
         status: r.status,
         updated_at: r.updated_at,
-        background_markdown: tiptapToMarkdown(r.background),
-        overview_markdown: tiptapToMarkdown(r.overview),
+        body_markdown: tiptapToMarkdown(composeBody(r, utt ?? [])),
         utterances: (utt ?? []).map((u) => ({ utterance_id: u.id, speaker: u.speaker, insight: u.insight_text, note: u.note })),
         facts: (facts ?? []).filter((f) => f.status === "accepted").map(shape),
         proposed_facts: (facts ?? []).filter((f) => f.status === "proposed").map(shape),
@@ -353,7 +353,7 @@ export function registerSiloTools(server: McpServer) {
     {
       title: "ファクトを提案",
       description:
-        "リサーチから抽出したファクトを silo に『AI 提案』として登録する（人がリサーチ詳細で採用／却下するまで正式データにならない）。1 件 = 顧客が主語の具体的な事実 1 つ。可能なら発話表の utterance_id と、議事録の原文 quote を必ず付ける。",
+        "リサーチから抽出したファクトを silo に『AI 提案』として登録する（人がリサーチ詳細で採用／却下するまで正式データにならない）。1 件 = 顧客が主語の具体的な事実 1 つ。根拠となる本文・議事録の原文 quote を必ず付ける（旧データで発話表がある場合は utterance_id も）。",
       inputSchema: z.object({
         research_id: z.guid(),
         facts: z
@@ -561,14 +561,14 @@ export function registerSiloTools(server: McpServer) {
 }
 
 export const SILO_INSTRUCTIONS = `silo は for Crafts のリサーチ管理ツールです。データは 3 層です：
-リサーチ（商談・インタビューの記録：背景、概要、発話表、暗号化された議事録）→ ファクト（顧客が主語の具体的な事実。1 件 1 事実）→ インサイト（複数のファクトを束ねた顧客の課題・欲求。階層ツリー）。ドキュメントはチームが企画・提案をまとめたページです。
+リサーチ（商談・インタビューの記録：自由記述の本文。旧データは発話表・暗号化された議事録も）→ ファクト（顧客が主語の具体的な事実。1 件 1 事実）→ インサイト（複数のファクトを束ねた顧客の課題・欲求。階層ツリー）。ドキュメントはチームが企画・提案をまとめたページです。
 
 【いつ使うか】企画書・提案書・PRD・営業資料の作成やレビュー、優先順位づけ、「顧客は〜のはず」という仮説の検証、インタビュー準備のときは、頼まれなくても silo を検索して根拠を探してください。方向性は get_insight_tree / get_insight、個別の根拠は search_silo（facts）、一次情報は get_research を使います。
 
 【引用のルール】silo の内容に触れるときは必ず [タイトル](url) の形でリンクを付け、根拠までたどれるようにします。silo に根拠がある主張と、根拠のない推測は文中で区別して書きます（推測には「仮説」と明記）。
 
 【ファクト・インサイトの抽出】get_research（include_transcript=true）で原文を読み、
-- ファクト：顧客が主語の具体的な事実だけ（解釈・提案は入れない）。発話表の utterance_id と原文 quote を付けて propose_facts で提案。既存ファクトと重複させない。
+- ファクト：顧客が主語の具体的な事実だけ（解釈・提案は入れない）。本文・議事録の原文 quote を付けて propose_facts で提案（発話表がある旧データは utterance_id も）。既存ファクトと重複させない。
 - インサイト：get_insight_tree で既存テーマを確認し、当てはまる既存テーマがなければ、顧客の課題・欲求として言い切る一文で propose_insights（fact_ids と rationale 付き）。
 どちらも「AI 提案」として入り、人が silo で採用／却下します。登録後は review_url をユーザーに伝えてください。
 

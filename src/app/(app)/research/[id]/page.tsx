@@ -9,7 +9,7 @@ export default async function ResearchDetailPage({ params }: { params: Promise<{
   const { id } = await params;
   const supabase = await createClient();
 
-  const [{ data: research }, { data: folders }, { data: utterances }, { data: facts }, { data: hasTranscript }] =
+  const [{ data: research, error: researchError }, { data: folders }, { data: utterances }, { data: facts }] =
     await Promise.all([
       supabase.from("research_file").select(RESEARCH_COLUMNS).eq("id", id).is("deleted_at", null).maybeSingle(),
       supabase.from("folder").select("*").order("sort_order").order("created_at"),
@@ -21,9 +21,10 @@ export default async function ResearchDetailPage({ params }: { params: Promise<{
         .is("deleted_at", null)
         .neq("status", "rejected")
         .order("created_at", { ascending: false }),
-      supabase.rpc("has_transcript", { p_research_id: id }),
     ]);
 
+  // 取得エラー（例：0007 マイグレーション未適用で body 列が無い）は 404 にせず、原因が分かるようにエラーにする
+  if (researchError) throw new Error(`リサーチを読み込めませんでした: ${researchError.message}`);
   if (!research) notFound();
 
   return (
@@ -32,7 +33,6 @@ export default async function ResearchDetailPage({ params }: { params: Promise<{
       folders={(folders ?? []) as Folder[]}
       utterances={(utterances ?? []) as Utterance[]}
       facts={(facts ?? []) as unknown as FactWithInsight[]}
-      hasTranscript={!!hasTranscript}
     />
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { EditorContent, useEditor, type Editor, type JSONContent } from "@tiptap/react";
 import { TableKit } from "@tiptap/extension-table";
 import { BubbleMenu } from "@tiptap/react/menus";
@@ -24,6 +24,8 @@ type Props = {
   /** フォーカスされたエディタを親に知らせる（共通ツールバー用） */
   onFocusEditor?: (editor: Editor) => void;
   onReady?: (editor: Editor) => void;
+  /** 選択時のバブルメニュー右端に足すボタン（例：「ファクトにする」） */
+  bubbleExtra?: (editor: Editor) => ReactNode;
   className?: string;
 };
 
@@ -34,6 +36,7 @@ export function RichEditor({
   upload,
   onFocusEditor,
   onReady,
+  bubbleExtra,
   className,
 }: Props) {
   const onChangeRef = useRef(onChange);
@@ -133,6 +136,12 @@ export function RichEditor({
           <button type="button" className={btn(editor.isActive("code"))} onClick={() => editor.chain().focus().toggleCode().run()}>
             <CodeIcon className="size-4" />
           </button>
+          {bubbleExtra && (
+            <>
+              <span className="mx-0.5 h-4 w-px bg-border" />
+              {bubbleExtra(editor)}
+            </>
+          )}
         </div>
       </BubbleMenu>
       <EditorContent editor={editor} />

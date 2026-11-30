@@ -21,7 +21,7 @@ export type ResearchStatus = (typeof RESEARCH_STATUSES)[number];
 
 /** Columns the client is allowed to read (transcript_enc is excluded by grant). */
 export const RESEARCH_COLUMNS =
-  "id, workspace_id, folder_id, title, subject, background, overview, tags, status, ext_id, created_by, updated_by, created_at, updated_at, deleted_at";
+  "id, workspace_id, folder_id, title, subject, body, background, overview, tags, status, ext_id, created_by, updated_by, created_at, updated_at, deleted_at";
 
 export type ResearchFile = {
   id: string;
@@ -29,6 +29,8 @@ export type ResearchFile = {
   folder_id: string | null;
   title: string;
   subject: string;
+  /** 本文（自由記述）。null の旧データは background / overview / 発話表から組み立てて表示する */
+  body: unknown | null;
   background: unknown | null;
   overview: unknown | null;
   tags: string[];

@@ -17,7 +17,9 @@
 ## 全体の流れ
 
 1. ユーザーが silo のリサーチ一覧で「録音から作成」→ファイルを選択
-2. ブラウザから `research-audio` バケットへ直接アップロード(`src/lib/audio.ts`)
+2. ブラウザから `research-audio` バケットへ直接アップロード(`src/lib/audio.ts`)。
+   Supabase Free プランの 1 ファイル上限(50MB)に収まるよう、45MB を超えるファイルは `.part000` 〜 に分割して上げ、ワーカーが結合する
+   (起動に失敗したら、上げた音声を消して `cancel_media_job` で job を閉じる)
 3. `media_job` レコードを作成し、`/api/research-audio/process` を呼ぶ
 4. そのAPIルートが Cloud Run Jobs の実行を起動して即座に202を返す
 5. Cloud Run上の `worker/process.py` が:

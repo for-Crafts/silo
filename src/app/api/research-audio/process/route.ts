@@ -27,9 +27,21 @@ export async function POST(req: Request) {
   }
 
   const projectId = process.env.GCP_PROJECT_ID;
-  const region = process.env.CLOUD_RUN_REGION ?? "asia-northeast1";
-  const jobName = process.env.CLOUD_RUN_JOB_NAME ?? "silo-whisper-worker";
-  const accessToken = await getGcpAccessToken();
+  const region = process.env.CLOUD_RUN_REGION || "asia-northeast1";
+  const jobName = process.env.CLOUD_RUN_JOB_NAME || "silo-whisper-worker";
+  if (!projectId || !process.env.GCP_SERVICE_ACCOUNT_KEY) {
+    return Response.json(
+      { error: "書き起こしサーバーが未設定です（GCP_PROJECT_ID / GCP_SERVICE_ACCOUNT_KEY）" },
+      { status: 503 }
+    );
+  }
+
+  let accessToken: string;
+  try {
+    accessToken = await getGcpAccessToken();
+  } catch (e) {
+    return Response.json({ error: `GCP の認証に失敗しました: ${e instanceof Error ? e.message : String(e)}` }, { status: 502 });
+  }
 
   const execRes = await fetch(
     `https://run.googleapis.com/v2/projects/${projectId}/locations/${region}/jobs/${jobName}:run`,
@@ -45,7 +57,7 @@ export async function POST(req: Request) {
   );
   if (!execRes.ok) {
     const text = await execRes.text();
-    return Response.json({ error: `Cloud Runの起動に失敗しました: ${text}` }, { status: 502 });
+    return Response.json({ error: `Cloud Runの起動に失敗しました (${execRes.status}): ${text.slice(0, 300)}` }, { status: 502 });
   }
 
   return Response.json({ status: "accepted" }, { status: 202 });

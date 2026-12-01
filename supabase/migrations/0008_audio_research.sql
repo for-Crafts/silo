@@ -17,8 +17,9 @@ values (
   'research-audio',
   'research-audio',
   false,
-  524288000, -- 500MB。長時間録音も許容する(処理完了後に削除するため恒常的な容量増加にはならない)
-  array['audio/mpeg', 'audio/mp4', 'audio/x-m4a', 'audio/wav', 'audio/webm', 'video/mp4', 'video/quicktime']
+  52428800, -- 50MB。Supabase Free プランの 1 ファイル上限に合わせる。長い録音はクライアントが 45MB ずつに分割して上げ、ワーカーが結合する
+  array['audio/mpeg', 'audio/mp3', 'audio/mp4', 'audio/m4a', 'audio/x-m4a', 'audio/aac', 'audio/wav', 'audio/x-wav', 'audio/webm',
+        'video/mp4', 'video/quicktime', 'video/webm', 'application/octet-stream']
 )
 on conflict (id) do nothing;
 
@@ -44,6 +45,8 @@ create table media_job (
   research_id uuid references research_file(id) on delete cascade,
   storage_path text not null,
   original_filename text not null default '',
+  -- 分割アップロードの数。1 なら storage_path そのものが音声。2 以上なら storage_path.part000〜 に分かれている
+  part_count int not null default 1 check (part_count between 1 and 200),
   status text not null default 'queued'
     check (status in ('queued', 'processing', 'transcribing', 'summarizing', 'done', 'error')),
   duration_seconds numeric,
@@ -67,6 +70,15 @@ create policy "media_job_writer_insert" on media_job for insert to authenticated
   with check (can_write_workspace(workspace_id));
 
 -- update/delete はワーカー(service_role)専用関数のみを通す。クライアントは状態を読むだけ。
+-- 例外：書き起こしの起動に失敗したとき、作成者本人が queued の job を error にして閉じられる。
+create or replace function cancel_media_job(p_job_id uuid, p_reason text default null) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  update media_job set status = 'error', error_message = coalesce(p_reason, '書き起こしを開始できませんでした')
+  where id = p_job_id and created_by = auth.uid() and status = 'queued';
+end $$;
+revoke all on function cancel_media_job(uuid, text) from public, anon;
+grant execute on function cancel_media_job(uuid, text) to authenticated;
 
 create trigger media_job_set_updated_at before update on media_job
   for each row execute function set_updated_at();

@@ -44,6 +44,8 @@
 
 ## デプロイ(Cloud Run Jobs)
 
+Cloud Shell で `worker/` を置いて `bash deploy.sh` を実行すれば、以下（シークレット・サービスアカウント・ビルド・Job 作成・Vercel 用の鍵）をまとめて行います。手で行う場合の目安は次のとおりです。
+
 ```bash
 cd worker
 gcloud builds submit --tag asia-northeast1-docker.pkg.dev/$GCP_PROJECT_ID/silo/whisper-worker

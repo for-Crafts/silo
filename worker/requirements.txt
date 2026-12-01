@@ -2,5 +2,6 @@ faster-whisper==1.0.3
 # faster-whisper 1.0.3 はモデル取得に huggingface_hub 0.x（requests 依存）を前提にしている
 huggingface_hub>=0.21,<1.0
 requests>=2.31
-supabase==2.9.0
+# 2.9 系は新形式のキー（sb_secret_...）を "Invalid API key" で弾くため 2.18 以降が必要
+supabase==2.34.1
 anthropic==0.40.0

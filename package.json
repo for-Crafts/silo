@@ -37,6 +37,7 @@
     "class-variance-authority": "^0.7.1",
     "cmdk": "^1.1.1",
     "cn": "^0.5.0",
+    "google-auth-library": "^9.14.1",
     "lucide-react": "^1.59.0",
     "marked": "^18.1.1",
     "mcp-handler": "^2.3.0",

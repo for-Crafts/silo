@@ -4,9 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { toast } from "sonner";
-import { PlusIcon } from "lucide-react";
+import { PlusIcon, MicIcon, Loader2Icon } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useWorkspace } from "@/components/app/workspace-context";
+import { uploadAudioForTranscription, pollMediaJob } from "@/lib/audio";
 import { SAVE_ERROR, formatDateTime } from "@/lib/format";
 import { RESEARCH_STATUSES, type Folder, type ResearchListItem } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -55,6 +56,8 @@ export function ResearchList({ folders: initialFolders, researches: initialResea
   const [status, setStatus] = useState<string>("all");
   const [tag, setTag] = useState<string>("all");
   const [creating, setCreating] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const audioInputRef = useRef<HTMLInputElement>(null);
 
   const allTags = useMemo(() => {
     const s = new Set<string>();
@@ -107,6 +110,39 @@ export function ResearchList({ folders: initialFolders, researches: initialResea
     router.push(`/research/${data.id}`);
   }
 
+  async function onAudioSelected(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // 同じファイルを連続で選んでも change が発火するようにする
+    if (!file) return;
+
+    setTranscribing(true);
+    const toastId = toast.loading(`「${file.name}」を書き起こし中…(数十分かかることがあります)`);
+    try {
+      const { jobId } = await uploadAudioForTranscription(file, { workspaceId, userId });
+      // 完了まで数十分かかりうるので、ページ遷移後もバックグラウンドで続けられるよう
+      // ここではポーリングだけ行い、画面は離れても良い設計にしてある(次回一覧を開いた時に反映される)。
+      const timer = setInterval(async () => {
+        const job = await pollMediaJob(jobId);
+        if (!job) return;
+        if (job.status === "done" && job.research_id) {
+          clearInterval(timer);
+          setTranscribing(false);
+          toast.success("議事録からリサーチを作成しました", { id: toastId });
+          router.push(`/research/${job.research_id}`);
+        } else if (job.status === "error") {
+          clearInterval(timer);
+          setTranscribing(false);
+          toast.error(`書き起こしに失敗しました: ${job.error_message ?? "不明なエラー"}`, { id: toastId });
+        } else {
+          toast.loading(`${file.name} を処理中… (${job.status})`, { id: toastId });
+        }
+      }, 10_000);
+    } catch (err) {
+      setTranscribing(false);
+      toast.error(err instanceof Error ? err.message : SAVE_ERROR, { id: toastId });
+    }
+  }
+
   return (
     <div className="flex h-full">
       <ResearchSidebar folders={folders} researches={researches} ops={folderOps} />
@@ -116,10 +152,28 @@ export function ResearchList({ folders: initialFolders, researches: initialResea
             <h1 className="text-[22px] font-semibold tracking-[-0.01em]">{heading}</h1>
             <span className="text-[13px] text-zinc-500">全 {rows.length} 件 · 更新順</span>
           </div>
-          <Button className="bg-zinc-950" onClick={createResearch} disabled={creating}>
-            <PlusIcon data-icon="inline-start" />
-            新しくつくる
-          </Button>
+          <div className="flex items-center gap-2">
+            <input
+              ref={audioInputRef}
+              type="file"
+              accept="audio/*,video/mp4,video/quicktime"
+              className="hidden"
+              onChange={onAudioSelected}
+            />
+            <Button
+              variant="outline"
+              onClick={() => audioInputRef.current?.click()}
+              disabled={transcribing}
+              title="録音(mp3/mp4)をアップロードして議事録からリサーチを自動作成します"
+            >
+              {transcribing ? <Loader2Icon data-icon="inline-start" className="animate-spin" /> : <MicIcon data-icon="inline-start" />}
+              録音から作成
+            </Button>
+            <Button className="bg-zinc-950" onClick={createResearch} disabled={creating}>
+              <PlusIcon data-icon="inline-start" />
+              新しくつくる
+            </Button>
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 px-6 py-4">
           <Input

@@ -14,6 +14,8 @@ JOB="${CLOUD_RUN_JOB_NAME:-silo-whisper-worker}"
 REPO=silo
 IMAGE="$REGION-docker.pkg.dev/$PROJECT/$REPO/whisper-worker"
 SUPABASE_URL="${SUPABASE_URL:-https://mwjowbvdekfkiwgpwxtg.supabase.co}"
+# ワークスペースに紐づかない Anthropic API キーを使う場合の送信先（for Crafts の Default ワークスペース）
+ANTHROPIC_WORKSPACE_ID="${ANTHROPIC_WORKSPACE_ID:-wrkspc_019iRXK5zHSAyM97LzMNi4Kb}"
 RUN_SA="silo-whisper-worker@$PROJECT.iam.gserviceaccount.com"
 INVOKER_SA="silo-vercel-invoker@$PROJECT.iam.gserviceaccount.com"
 KEY_FILE="$HOME/silo-vercel-invoker-key.json"
@@ -52,7 +54,7 @@ gcloud run jobs deploy "$JOB" \
   --image "$IMAGE" --region "$REGION" \
   --memory 8Gi --cpu 4 --max-retries 0 --task-timeout 3600 \
   --service-account "$RUN_SA" \
-  --set-env-vars "SUPABASE_URL=$SUPABASE_URL" \
+  --set-env-vars "SUPABASE_URL=$SUPABASE_URL,ANTHROPIC_WORKSPACE_ID=$ANTHROPIC_WORKSPACE_ID" \
   --set-secrets "SUPABASE_SERVICE_ROLE_KEY=silo-supabase-service-role-key:latest,ANTHROPIC_API_KEY=silo-anthropic-api-key:latest"
 
 echo "== 4/4 Vercel から起動するためのサービスアカウント"

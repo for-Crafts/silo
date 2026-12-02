@@ -31,6 +31,8 @@ WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "large-v3")
 ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_SUMMARY_MODEL", "claude-haiku-4-5")
 # 固有名詞の誤認識対策(人物名・会社名などを silo 側で生成し環境変数に渡す想定)。
 ASR_GLOSSARY = os.environ.get("ASR_GLOSSARY", "")
+# ワークスペースに紐づかない API キーを使う場合は、送信先ワークスペースの ID を指定する
+ANTHROPIC_WORKSPACE_ID = os.environ.get("ANTHROPIC_WORKSPACE_ID", "").strip()
 
 _model: WhisperModel | None = None
 
@@ -64,7 +66,8 @@ def to_tiptap_paragraphs(text: str) -> dict:
 
 def summarize_with_haiku(transcript: str) -> dict:
     """タイトル・一行概要・短い概要の3点だけをHaikuに作らせる。1リクエストのみ。"""
-    client = Anthropic()
+    headers = {"anthropic-workspace-id": ANTHROPIC_WORKSPACE_ID} if ANTHROPIC_WORKSPACE_ID else None
+    client = Anthropic(default_headers=headers)
     # 長時間の書き起こしでも1リクエストで収まるよう、先頭+末尾を中心に渡す(全文は silo 側で後から読める)
     MAX_CHARS = 60_000
     body = transcript if len(transcript) <= MAX_CHARS else (
@@ -140,7 +143,16 @@ def main(job_id: str) -> None:
             duration = info.duration
 
             update("summarizing")
-            summary = summarize_with_haiku(transcript)
+            try:
+                summary = summarize_with_haiku(transcript)
+            except Exception as e:  # noqa: BLE001 — 要約に失敗しても書き起こしは捨てない
+                print(f"summary failed, falling back: {e}", file=sys.stderr)
+                stem = Path(job.get("original_filename") or "").stem
+                summary = {
+                    "title": stem or "音声から作成したリサーチ",
+                    "subject": "",
+                    "overview": f"（自動要約に失敗しました。議事録の全文は保存されています）\n{str(e)[:300]}",
+                }
 
             research_id = supabase.rpc(
                 "admin_create_research_from_job",

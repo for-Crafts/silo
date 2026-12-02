@@ -38,6 +38,7 @@
 | `ANTHROPIC_API_KEY` | Haikuでの要約生成用 |
 | `GCP_SERVICE_ACCOUNT_KEY` | Next.js側からCloud Run Jobsを起動するためのサービスアカウント鍵(JSON文字列) |
 | `GCP_PROJECT_ID` / `CLOUD_RUN_REGION` / `CLOUD_RUN_JOB_NAME` | 起動先のCloud Run Jobを特定するため |
+| `ANTHROPIC_WORKSPACE_ID`(任意) | ワークスペースに紐づかない API キーを使うときの送信先ワークスペース ID（`deploy.sh` の既定は Default） |
 | `ASR_GLOSSARY`(任意) | 書き起こし精度を上げるための固有名詞リスト(人物名・会社名など) |
 
 サービスアカウントには `roles/run.invoker` を付与してください。

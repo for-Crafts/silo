@@ -4,4 +4,9 @@ huggingface_hub>=0.21,<1.0
 requests>=2.31
 # 2.9 系は新形式のキー（sb_secret_...）を "Invalid API key" で弾くため 2.18 以降が必要
 supabase==2.34.1
-anthropic==0.40.0
+# 話者分離（torch / torchaudio は Dockerfile で CPU 版を先に入れる）
+speechbrain==1.0.3
+scikit-learn==1.5.2
+# 固有名詞の抽出（日本語の形態素解析）
+fugashi==1.4.0
+unidic-lite==1.0.8

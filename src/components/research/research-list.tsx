@@ -118,7 +118,10 @@ export function ResearchList({ folders: initialFolders, researches: initialResea
     setTranscribing(true);
     const toastId = toast.loading(`「${file.name}」を書き起こし中…(数十分かかることがあります)`);
     try {
-      const { jobId } = await uploadAudioForTranscription(file, { workspaceId, userId });
+      const { jobId } = await uploadAudioForTranscription(file, { workspaceId, userId }, (done, total) => {
+        if (total > 1) toast.loading(`「${file.name}」をアップロード中… (${done}/${total})`, { id: toastId });
+      });
+      toast.loading(`「${file.name}」を書き起こし中…(数十分かかることがあります)`, { id: toastId });
       // 完了まで数十分かかりうるので、ページ遷移後もバックグラウンドで続けられるよう
       // ここではポーリングだけ行い、画面は離れても良い設計にしてある(次回一覧を開いた時に反映される)。
       const timer = setInterval(async () => {

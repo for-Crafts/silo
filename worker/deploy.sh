@@ -4,7 +4,7 @@
 #   2. Cloud Build でイメージをビルド（Whisper large-v3 を焼き込むので 15〜30 分かかる）
 #   3. Cloud Run Job を作成・更新
 #   4. Vercel から Job を起動するためのサービスアカウントと鍵（~/silo-vercel-invoker-key.json）を作る
-# 秘密の値（Supabase service_role key / Anthropic API key）は実行中に入力を求める。画面には表示されない。
+# 秘密の値（Supabase service_role key）は、まだ無ければ実行中に入力を求める。画面には表示されない。
 # 何度実行しても、既にあるものは作り直さない（イメージのビルドと Job の更新だけはやり直す）。
 set -euo pipefail
 
@@ -14,8 +14,6 @@ JOB="${CLOUD_RUN_JOB_NAME:-silo-whisper-worker}"
 REPO=silo
 IMAGE="$REGION-docker.pkg.dev/$PROJECT/$REPO/whisper-worker"
 SUPABASE_URL="${SUPABASE_URL:-https://mwjowbvdekfkiwgpwxtg.supabase.co}"
-# ワークスペースに紐づかない Anthropic API キーを使う場合の送信先（for Crafts の Default ワークスペース）
-ANTHROPIC_WORKSPACE_ID="${ANTHROPIC_WORKSPACE_ID:-wrkspc_019iRXK5zHSAyM97LzMNi4Kb}"
 RUN_SA="silo-whisper-worker@$PROJECT.iam.gserviceaccount.com"
 INVOKER_SA="silo-vercel-invoker@$PROJECT.iam.gserviceaccount.com"
 KEY_FILE="$HOME/silo-vercel-invoker-key.json"
@@ -37,16 +35,15 @@ ensure_secret() {
   fi
 }
 ensure_secret silo-supabase-service-role-key SUPABASE_SERVICE_ROLE_KEY
-ensure_secret silo-anthropic-api-key ANTHROPIC_API_KEY
 
 gcloud iam service-accounts describe "$RUN_SA" >/dev/null 2>&1 \
   || gcloud iam service-accounts create silo-whisper-worker --display-name="silo whisper worker (Cloud Run Job)"
-for s in silo-supabase-service-role-key silo-anthropic-api-key; do
+for s in silo-supabase-service-role-key; do
   gcloud secrets add-iam-policy-binding "$s" --member="serviceAccount:$RUN_SA" \
     --role=roles/secretmanager.secretAccessor >/dev/null
 done
 
-echo "== 2/4 イメージのビルド（15〜30 分）"
+echo "== 2/4 イメージのビルド（20〜40 分）"
 gcloud builds submit . --tag "$IMAGE" --timeout=3600s --machine-type=e2-highcpu-8
 
 echo "== 3/4 Cloud Run Job の作成・更新"
@@ -54,8 +51,8 @@ gcloud run jobs deploy "$JOB" \
   --image "$IMAGE" --region "$REGION" \
   --memory 8Gi --cpu 4 --max-retries 0 --task-timeout 3600 \
   --service-account "$RUN_SA" \
-  --set-env-vars "SUPABASE_URL=$SUPABASE_URL,ANTHROPIC_WORKSPACE_ID=$ANTHROPIC_WORKSPACE_ID" \
-  --set-secrets "SUPABASE_SERVICE_ROLE_KEY=silo-supabase-service-role-key:latest,ANTHROPIC_API_KEY=silo-anthropic-api-key:latest"
+  --set-env-vars "SUPABASE_URL=$SUPABASE_URL" \
+  --set-secrets "SUPABASE_SERVICE_ROLE_KEY=silo-supabase-service-role-key:latest"
 
 echo "== 4/4 Vercel から起動するためのサービスアカウント"
 gcloud iam service-accounts describe "$INVOKER_SA" >/dev/null 2>&1 \

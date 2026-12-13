@@ -12,6 +12,9 @@ export default async function NotInvitedPage() {
 
   const { data: member } = await supabase.from("member").select("workspace_id").limit(1).maybeSingle();
   if (member) redirect("/research");
+  // 会社のドメインなら自動で参加できる（ログイン直後にこのページへ来た場合も救う）
+  const { data: joined } = await supabase.rpc("claim_workspace_by_domain");
+  if (joined) redirect("/research");
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-zinc-50 p-4">

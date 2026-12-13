@@ -41,7 +41,12 @@ export function ConsentForm() {
         return;
       }
       setDetails(data as unknown as Details);
-      const { data: me } = await supabase.from("member").select("role").limit(1).maybeSingle();
+      let { data: me } = await supabase.from("member").select("role").limit(1).maybeSingle();
+      if (!me) {
+        // 会社のドメインなら自動で参加させてから判定する
+        const { data: joined } = await supabase.rpc("claim_workspace_by_domain");
+        if (joined) ({ data: me } = await supabase.from("member").select("role").limit(1).maybeSingle());
+      }
       setIsMember(!!me);
     })();
   }, [authorizationId]);
